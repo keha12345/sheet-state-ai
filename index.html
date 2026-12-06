@@ -647,11 +647,15 @@
     }
 
     function onModelReply(rawReply, opts = {}) {
-      const { cleanText, action } = parseBotResponse(rawReply);
+      cconst { cleanText, action } = parseBotResponse(res.reply);
 
       if (cleanText) {
-        stepHistory.push({ role: 'model', text: cleanText });
         appendMessage('model', cleanText);
+        chatHistory.push({ role: 'model', text: cleanText });
+      }
+      
+      if (action && action.target) {
+        setTimeout(() => loadNode(action.target), cleanText ? 600 : 0);
       }
 
       saveSessionState();
