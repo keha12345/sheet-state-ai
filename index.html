@@ -37,6 +37,7 @@
       margin-bottom: 12px;
       gap: 10px;
       position: relative;
+      flex-shrink: 0;
     }
     .app-title {
       font-size: 16px;
@@ -95,32 +96,40 @@
     .burger-item:hover { background: var(--surface-hover); }
     .burger-item.danger { color: var(--danger); }
 
-    /* Карточка шага */
+    /* Карточка шага внутри скроллируемой ленты */
     .stage-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 14px;
-      margin-bottom: 12px;
+      width: 100%;
     }
     .stage-card img, .stage-card video {
       width: 100%;
       max-height: 280px;
       object-fit: cover;
       border-radius: 8px;
-      margin-bottom: 10px;
-      display: none;
+      display: block;
     }
-    details { background: #12141a; padding: 10px; border-radius: 8px; margin-top: 8px; font-size: 14px; }
+    .stage-card details {
+      background: #12141a;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    .stage-card img + details,
+    .stage-card video + details {
+      margin-top: 10px;
+    }
 
-    /* Чат (без громоздких системных скроллбаров) */
+    /* Чат */
     .chat-box {
       flex: 1;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 12px;
-      padding: 8px 0;
+      padding: 4px 0 8px 0;
       scrollbar-width: none;
     }
     .chat-box::-webkit-scrollbar { display: none; }
@@ -203,6 +212,7 @@
       align-items: center;
       gap: 6px;
       margin-bottom: 8px;
+      flex-shrink: 0;
     }
     .typing.visible { display: flex; }
     .dots span {
@@ -223,6 +233,7 @@
       gap: 8px;
       padding-top: 12px;
       border-top: 1px solid var(--border);
+      flex-shrink: 0;
     }
     .input-bar input {
       flex: 1;
@@ -272,12 +283,6 @@
     </div>
   </div>
 
-  <div id="stageCard" class="stage-card" style="display:none;">
-    <img id="stageImage" src="" alt="Visual">
-    <video id="stageVideo" controls playsinline></video>
-    <div id="stageContent"></div>
-  </div>
-
   <div id="chatBox" class="chat-box"></div>
 
   <div id="typingIndicator" class="typing">
@@ -291,7 +296,7 @@
     <button id="sendBtn" onclick="handleSend()">Отправить</button>
   </div>
 
-  <!-- Единое окно подключения (2 поля в 1 шаг) -->
+  <!-- Единое окно подключения -->
   <div id="setupModal" class="modal-backdrop">
     <div class="modal">
       <h3>Подключение сценария</h3>
@@ -415,8 +420,8 @@
         currentNode = node;
         chatLog = savedChat;
         stepHistory = savedHist;
-        renderStage(node);
         document.getElementById('chatBox').innerHTML = '';
+        renderStage(node);
         chatLog.forEach(m => renderMessageBubble(m.role, m.text));
       } catch (err) {
         setBusy(false);
@@ -557,37 +562,40 @@
     }
 
     function renderStage(node) {
-      const card = document.getElementById('stageCard');
-      const img = document.getElementById('stageImage');
-      const video = document.getElementById('stageVideo');
-      const content = document.getElementById('stageContent');
+      if (!node || !node.params) return;
+      const hasImage = Boolean(node.params.image);
+      const hasVideo = Boolean(node.params.video);
+      const hasSpoiler = Boolean(node.params.spoiler);
+      if (!hasImage && !hasVideo && !hasSpoiler) return;
 
-      let hasVisual = false;
-      content.innerHTML = '';
+      const box = document.getElementById('chatBox');
+      const card = document.createElement('div');
+      card.className = 'stage-card';
 
-      if (node.params && node.params.image) {
+      if (hasImage) {
+        const img = document.createElement('img');
         img.src = node.params.image;
-        img.style.display = 'block';
-        hasVisual = true;
-      } else {
-        img.style.display = 'none';
+        img.alt = 'Stage visual';
+        img.loading = 'lazy';
+        card.appendChild(img);
       }
 
-      if (node.params && node.params.video) {
+      if (hasVideo) {
+        const video = document.createElement('video');
         video.src = node.params.video;
-        video.style.display = 'block';
-        hasVisual = true;
-      } else {
-        video.style.display = 'none';
-        video.pause();
+        video.controls = true;
+        video.playsInline = true;
+        card.appendChild(video);
       }
 
-      if (node.params && node.params.spoiler) {
-        content.innerHTML += `<details><summary>Показать скрытый текст</summary><p style="margin:8px 0 0 0;">${escapeHtml(node.params.spoiler)}</p></details>`;
-        hasVisual = true;
+      if (hasSpoiler) {
+        const details = document.createElement('details');
+        details.innerHTML = `<summary>Показать скрытый текст</summary><p style="margin:8px 0 0 0;">${escapeHtml(node.params.spoiler)}</p>`;
+        card.appendChild(details);
       }
 
-      card.style.display = hasVisual ? 'block' : 'none';
+      box.appendChild(card);
+      box.scrollTop = box.scrollHeight;
     }
 
     async function startStepDialogue() {
