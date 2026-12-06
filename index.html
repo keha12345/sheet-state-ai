@@ -647,7 +647,7 @@
     }
 
     function onModelReply(rawReply, opts = {}) {
-      cconst { cleanText, action } = parseBotResponse(res.reply);
+      const { cleanText, action } = parseBotResponse(res.reply);
 
       if (cleanText) {
         appendMessage('model', cleanText);
