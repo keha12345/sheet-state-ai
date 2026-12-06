@@ -501,12 +501,16 @@
     }
 
     function parseBotResponse(rawText) {
-      const tagRegex = /\[GOTO:([^\]]+)\]/i;
+      const tagRegex = /\[GOTO:\s*([^\]]+)\]/i;
       const match = rawText.match(tagRegex);
 
       let action = null;
       if (match) {
-        action = { target: match[1].trim() };
+        // Очищаем адрес от случайных точек, пробелов и пояснений в скобках
+        const cleanTarget = match[1].split('(')[0].replace(/[\s.,;]+$/g, '').trim();
+        if (cleanTarget) {
+          action = { target: cleanTarget };
+        }
       }
 
       const cleanText = rawText.replace(/\[GOTO:[^\]]+\]/gi, '').trim();
