@@ -1,5 +1,4 @@
 # sheet-state-ai
-```markdown
 # Sheet State AI
 
 **Sheet State AI** — бессерверный (serverless) движок интерактивных сценариев, образовательных симуляторов, текстовых квестов и языковых тренажёров на базе **Google Таблиц** и **Google Gemini API**.
