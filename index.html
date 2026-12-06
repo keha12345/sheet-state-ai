@@ -8,6 +8,7 @@
     :root {
       --bg: #0f1115;
       --surface: #181b21;
+      --surface-hover: #21252e;
       --border: #2a2f3a;
       --text: #e5e7eb;
       --muted: #9ca3af;
@@ -20,7 +21,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      max-width: 680px;
+      max-width: 720px;
       margin: 0 auto;
       padding: 16px;
       display: flex;
@@ -34,7 +35,8 @@
       padding-bottom: 12px;
       border-bottom: 1px solid var(--border);
       margin-bottom: 12px;
-      gap: 8px;
+      gap: 10px;
+      position: relative;
     }
     .app-title {
       font-size: 16px;
@@ -44,7 +46,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .header-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .header-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
     button {
       background: var(--accent);
       color: #fff;
@@ -54,9 +56,46 @@
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      transition: background 0.15s;
     }
     button.ghost { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+    button.ghost:hover:not(:disabled) { background: var(--surface-hover); }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Бургер-меню */
+    .burger-dropdown {
+      position: absolute;
+      top: 46px;
+      right: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px;
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 210px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      z-index: 40;
+    }
+    .burger-dropdown.open { display: flex; }
+    .burger-item {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      text-align: left;
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .burger-item:hover { background: var(--surface-hover); }
+    .burger-item.danger { color: var(--danger); }
+
+    /* Карточка шага */
     .stage-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -64,26 +103,61 @@
       padding: 14px;
       margin-bottom: 12px;
     }
-    .stage-card img { width: 100%; border-radius: 8px; margin-bottom: 10px; display: none; }
+    .stage-card img, .stage-card video {
+      width: 100%;
+      max-height: 320px;
+      object-fit: cover;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      display: none;
+    }
     details { background: #12141a; padding: 10px; border-radius: 8px; margin-top: 8px; font-size: 14px; }
+
+    /* Чат */
     .chat-box {
       flex: 1;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
       padding: 8px 0;
     }
     .msg {
-      max-width: 85%;
-      padding: 10px 14px;
+      max-width: 88%;
+      padding: 12px 15px;
       border-radius: 12px;
-      line-height: 1.45;
+      line-height: 1.5;
       font-size: 15px;
-      white-space: pre-wrap;
+      word-wrap: break-word;
     }
-    .msg.model { background: var(--surface); border: 1px solid var(--border); align-self: flex-start; }
-    .msg.user { background: var(--accent); color: #fff; align-self: flex-end; }
+    .msg.model { background: var(--surface); border: 1px solid var(--border); align-self: flex-start; width: fit-content; }
+    .msg.user { background: var(--accent); color: #fff; align-self: flex-end; white-space: pre-wrap; }
+    .msg-body p { margin: 0 0 8px 0; }
+    .msg-body p:last-child { margin-bottom: 0; }
+    .msg-body ul { margin: 6px 0; padding-left: 20px; }
+    .msg-media {
+      width: 100%;
+      max-width: 480px;
+      border-radius: 8px;
+      margin: 8px 0;
+      display: block;
+    }
+    .msg-video-frame {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border: none;
+      border-radius: 8px;
+      margin: 8px 0;
+    }
+    .widget-frame {
+      width: 100%;
+      min-width: 280px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin: 8px 0;
+      background: #12141a;
+      display: block;
+    }
     .msg-actions {
       margin-top: 8px;
       padding-top: 6px;
@@ -105,6 +179,34 @@
     }
     .speak-btn:hover { color: var(--text); border-color: var(--muted); }
     .speak-btn.playing { color: var(--success); border-color: var(--success); }
+
+    /* Индикатор набора */
+    .typing {
+      align-self: flex-start;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: var(--muted);
+      display: none;
+      align-items: center;
+      gap: 6px;
+    }
+    .typing.visible { display: flex; }
+    .dots span {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      background: var(--muted);
+      border-radius: 50%;
+      animation: bounce 1.2s infinite ease-in-out;
+    }
+    .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
+
+    /* Панель ввода */
     .input-bar {
       display: flex;
       gap: 8px;
@@ -123,18 +225,21 @@
     button.mic { background: var(--surface); border: 1px solid var(--border); padding: 10px 14px; font-size: 16px; }
     button.mic.listening { background: var(--danger); border-color: var(--danger); animation: pulse 1.2s infinite; }
     @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+
+    /* Единое окно входа */
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.82);
+      position: fixed; inset: 0; background: rgba(0,0,0,0.85);
       display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
     }
     .modal {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 12px; padding: 20px; width: 100%; max-width: 420px;
+      border-radius: 12px; padding: 22px; width: 100%; max-width: 440px;
     }
-    .modal h3 { margin: 0 0 8px 0; font-size: 18px; }
-    .modal p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .modal h3 { margin: 0 0 6px 0; font-size: 18px; }
+    .modal p { margin: 0 0 14px 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
     .modal input {
-      width: 100%; margin: 12px 0; padding: 10px;
+      width: 100%; margin: 0 0 14px 0; padding: 10px 12px;
       background: var(--bg); border: 1px solid var(--border);
       color: #fff; border-radius: 8px; font-size: 14px;
     }
@@ -145,43 +250,49 @@
   <div class="header">
     <div id="appTitle" class="app-title">Sheet State AI</div>
     <div class="header-actions">
-      <button class="ghost" onclick="copyShareLink()" title="Скопировать ссылку на этот курс">🔗 Ссылка</button>
-      <button class="ghost" onclick="resetProgress()">Сброс</button>
-      <button class="ghost" onclick="openApiModal()">⚙️ Таблица</button>
-      <button class="ghost" onclick="openKeyModal()">🔑 Ключ</button>
+      <button id="homeBtn" class="ghost" style="display:none;" onclick="goToRootSheet()">↩ В начало</button>
+      <button class="ghost" onclick="toggleBurger(event)">☰</button>
+    </div>
+
+    <div id="burgerMenu" class="burger-dropdown">
+      <button class="burger-item" onclick="copyShareLink()">🔗 Поделиться ссылкой</button>
+      <button class="burger-item" onclick="openSetupModal()">⚙️ Настройки доступа</button>
+      <button class="burger-item danger" onclick="resetProgress()">🔄 Сбросить прогресс</button>
     </div>
   </div>
 
   <div id="stageCard" class="stage-card" style="display:none;">
     <img id="stageImage" src="" alt="Visual">
+    <video id="stageVideo" controls playsinline></video>
     <div id="stageContent"></div>
   </div>
 
   <div id="chatBox" class="chat-box"></div>
 
+  <div id="typingIndicator" class="typing">
+    <span>Думает</span>
+    <div class="dots"><span></span><span></span><span></span></div>
+  </div>
+
   <div class="input-bar">
     <button id="micBtn" class="mic" onclick="toggleVoice()" title="Голосовой ввод">🎤</button>
-    <input id="userInput" type="text" placeholder="Введите ответ или нажмите микрофон..." onkeydown="if(event.key==='Enter') handleSend()">
+    <input id="userInput" type="text" placeholder="Введите сообщение..." onkeydown="if(event.key==='Enter') handleSend()">
     <button id="sendBtn" onclick="handleSend()">Отправить</button>
   </div>
 
-  <!-- Модальное окно ввода ссылки на Google Apps Script -->
-  <div id="apiModal" class="modal-backdrop">
+  <!-- Единое окно подключения (2 поля в 1 шаг) -->
+  <div id="setupModal" class="modal-backdrop">
     <div class="modal">
-      <h3>Подключение курса</h3>
-      <p>Вставьте ссылку на веб-приложение из Google Apps Script (заканчивается на <code>/exec</code>):</p>
-      <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec">
-      <button style="width:100%;" onclick="saveGasUrl()">Подключить таблицу</button>
-    </div>
-  </div>
+      <h3>Подключение сценария</h3>
+      <p>Укажите ссылку на Google Apps Script и ваш Gemini API-ключ для запуска.</p>
 
-  <!-- Модальное окно ввода API ключа -->
-  <div id="keyModal" class="modal-backdrop">
-    <div class="modal">
-      <h3>Доступ к тренажеру</h3>
-      <p>Вставьте ваш зарегистрированный Gemini API-ключ:</p>
+      <label class="field-label">Ссылка на скрипт (URL /exec)</label>
+      <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+
+      <label class="field-label">Gemini API-ключ</label>
       <input id="apiKeyInput" type="password" placeholder="AIzaSy...">
-      <button style="width:100%;" onclick="saveApiKey()">Сохранить и войти</button>
+
+      <button style="width:100%;" onclick="saveSetup()">Запустить</button>
     </div>
   </div>
 
@@ -190,12 +301,38 @@
     const LS_API_KEY = 'ssai_api_key';
 
     let currentNode = null;
+    let rootSheetName = '';
     let stepHistory = [];
     let recognition = null;
     let isListening = false;
     let activeSpeakBtn = null;
 
-    // Уникальный ключ хранения прогресса для каждой подключенной таблицы
+    // Слушатель сообщений из встроенных HTML-виджетов (мини-игры / suggest-кнопки)
+    window.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'SSAI_USER_MESSAGE' && typeof event.data.text === 'string') {
+        sendMessageText(event.data.text);
+      }
+      if (event.data && event.data.type === 'SSAI_WIDGET_RESIZE' && event.data.id) {
+        const iframe = document.getElementById(event.data.id);
+        if (iframe && event.data.height) {
+          iframe.style.height = Math.min(Math.max(event.data.height, 40), 500) + 'px';
+        }
+      }
+    });
+
+    // Закрытие бургер-меню по клику вне его
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('burgerMenu');
+      if (menu.classList.contains('open') && !e.target.closest('.header')) {
+        menu.classList.remove('open');
+      }
+    });
+
+    function toggleBurger(e) {
+      e.stopPropagation();
+      document.getElementById('burgerMenu').classList.toggle('open');
+    }
+
     function getStateStorageKey() {
       const url = getGasUrl() || 'default';
       return 'ssai_node_' + btoa(url).slice(0, 16);
@@ -210,24 +347,18 @@
       const params = new URLSearchParams(window.location.search);
       const urlParam = params.get('api');
       const savedUrl = localStorage.getItem(LS_GAS_URL);
+      const savedKey = localStorage.getItem(LS_API_KEY);
 
-      // 1. Приоритет у ссылки из URL (?api=...) — сохраняем её
       if (urlParam) {
         localStorage.setItem(LS_GAS_URL, urlParam.trim());
       } else if (savedUrl) {
-        // 2. Если URL пустой, но ссылка есть в памяти — восстанавливаем красивый URL без перезагрузки
         const nextUrl = new URL(window.location.href);
         nextUrl.searchParams.set('api', savedUrl);
         window.history.replaceState({}, '', nextUrl.toString());
-      } else {
-        // 3. Ссылки нет нигде — просим вставить ссылку на скрипт
-        openApiModal();
-        return;
       }
 
-      // Проверяем наличие ключа Gemini
-      if (!localStorage.getItem(LS_API_KEY)) {
-        openKeyModal();
+      if (!getGasUrl() || !savedKey) {
+        openSetupModal();
         return;
       }
 
@@ -235,69 +366,64 @@
       loadNode(savedNode);
     };
 
-    function openApiModal() {
+    function openSetupModal() {
+      document.getElementById('burgerMenu').classList.remove('open');
       document.getElementById('gasUrlInput').value = getGasUrl();
-      document.getElementById('apiModal').style.display = 'flex';
+      document.getElementById('apiKeyInput').value = localStorage.getItem(LS_API_KEY) || '';
+      document.getElementById('setupModal').style.display = 'flex';
     }
 
-    function saveGasUrl() {
-      const val = document.getElementById('gasUrlInput').value.trim();
-      if (!val || !val.startsWith('http')) {
-        return alert('Введите корректную ссылку, начинающуюся с https://');
-      }
-      localStorage.setItem(LS_GAS_URL, val);
+    function saveSetup() {
+      const urlVal = document.getElementById('gasUrlInput').value.trim();
+      const keyVal = document.getElementById('apiKeyInput').value.trim();
 
-      // Сразу формируем целевой адрес с параметром ?api=... и делаем редирект
+      if (!urlVal || !urlVal.startsWith('http')) {
+        return alert('Введите корректную ссылку на скрипт (начинается с https://).');
+      }
+      if (!keyVal) {
+        return alert('Введите Gemini API-ключ.');
+      }
+
+      localStorage.setItem(LS_GAS_URL, urlVal);
+      localStorage.setItem(LS_API_KEY, keyVal);
+
+      // Редирект на сформированный URL с параметром ?api=...
       const targetUrl = new URL(window.location.origin + window.location.pathname);
-      targetUrl.searchParams.set('api', val);
+      targetUrl.searchParams.set('api', urlVal);
       window.location.href = targetUrl.toString();
     }
 
-    function openKeyModal() {
-      document.getElementById('apiKeyInput').value = localStorage.getItem(LS_API_KEY) || '';
-      document.getElementById('keyModal').style.display = 'flex';
-    }
-
-    function saveApiKey() {
-      const val = document.getElementById('apiKeyInput').value.trim();
-      if (!val) return alert('Введите API-ключ');
-      localStorage.setItem(LS_API_KEY, val);
-      document.getElementById('keyModal').style.display = 'none';
-      const savedNode = localStorage.getItem(getStateStorageKey()) || '';
-      loadNode(savedNode);
-    }
-
     function copyShareLink() {
+      document.getElementById('burgerMenu').classList.remove('open');
       const gasUrl = getGasUrl();
-      if (!gasUrl) return openApiModal();
+      if (!gasUrl) return openSetupModal();
       const shareUrl = new URL(window.location.origin + window.location.pathname);
       shareUrl.searchParams.set('api', gasUrl);
       navigator.clipboard.writeText(shareUrl.toString()).then(() => {
-        alert('Ссылка на курс скопирована! Отправьте её ученикам.');
+        alert('Ссылка скопирована! Её можно отправить другим участникам.');
       });
     }
 
+    function goToRootSheet() {
+      if (!rootSheetName) return;
+      window.speechSynthesis && window.speechSynthesis.cancel();
+      loadNode(rootSheetName + '!A1');
+    }
+
     function resetProgress() {
+      document.getElementById('burgerMenu').classList.remove('open');
       window.speechSynthesis && window.speechSynthesis.cancel();
       localStorage.removeItem(getStateStorageKey());
       loadNode('');
     }
 
-    /**
-     * Универсальный клиент для запросов к Google Apps Script JSON API
-     * Использует text/plain во избежание CORS preflight (OPTIONS)
-     */
     async function callGasApi(action, payload = {}) {
       const gasUrl = getGasUrl();
       const apiKey = localStorage.getItem(LS_API_KEY);
 
-      if (!gasUrl) {
-        openApiModal();
-        throw new Error('Не указана ссылка на скрипт таблицы.');
-      }
-      if (!apiKey) {
-        openKeyModal();
-        throw new Error('Не указан Gemini API-ключ.');
+      if (!gasUrl || !apiKey) {
+        openSetupModal();
+        throw new Error('Заполните настройки доступа.');
       }
 
       const response = await fetch(gasUrl, {
@@ -307,25 +433,20 @@
       });
 
       const data = await response.json();
-      if (data.error) {
-        throw new Error(data.error);
-      }
+      if (data.error) throw new Error(data.error);
       return data;
     }
 
     function parseBotResponse(rawText) {
-      const tagRegex = /\[(NEXT|FAIL|GOTO):([^\]]+)\]/i;
+      const tagRegex = /\[GOTO:([^\]]+)\]/i;
       const match = rawText.match(tagRegex);
 
       let action = null;
       if (match) {
-        action = {
-          type: match[1].toUpperCase(),
-          target: match[2].trim()
-        };
+        action = { target: match[1].trim() };
       }
 
-      const cleanText = rawText.replace(/\[(NEXT|FAIL|GOTO):[^\]]+\]/gi, '').trim();
+      const cleanText = rawText.replace(/\[GOTO:[^\]]+\]/gi, '').trim();
       return { cleanText, action };
     }
 
@@ -343,6 +464,13 @@
           document.title = node.appTitle;
         }
 
+        if (node.rootSheet) {
+          rootSheetName = node.rootSheet;
+          const homeBtn = document.getElementById('homeBtn');
+          homeBtn.textContent = '↩ В ' + rootSheetName;
+          homeBtn.style.display = 'inline-block';
+        }
+
         if (node.finished) {
           appendMessage('model', 'Сценарий завершен.');
           return;
@@ -355,13 +483,14 @@
       } catch (err) {
         setBusy(false);
         alert(err.message);
-        if (err.message.includes('Доступ запрещен')) openKeyModal();
+        if (err.message.includes('Доступ запрещен')) openSetupModal();
       }
     }
 
     function renderStage(node) {
       const card = document.getElementById('stageCard');
       const img = document.getElementById('stageImage');
+      const video = document.getElementById('stageVideo');
       const content = document.getElementById('stageContent');
 
       let hasVisual = false;
@@ -375,8 +504,17 @@
         img.style.display = 'none';
       }
 
+      if (node.params && node.params.video) {
+        video.src = node.params.video;
+        video.style.display = 'block';
+        hasVisual = true;
+      } else {
+        video.style.display = 'none';
+        video.pause();
+      }
+
       if (node.params && node.params.spoiler) {
-        content.innerHTML += `<details><summary>Показать скрытый текст</summary><p style="margin:8px 0 0 0;">${node.params.spoiler}</p></details>`;
+        content.innerHTML += `<details><summary>Показать скрытый текст</summary><p style="margin:8px 0 0 0;">${escapeHtml(node.params.spoiler)}</p></details>`;
         hasVisual = true;
       }
 
@@ -399,12 +537,16 @@
       }
     }
 
-    async function handleSend() {
+    function handleSend() {
       const input = document.getElementById('userInput');
       const text = input.value.trim();
-      if (!text || !currentNode) return;
-
+      if (!text) return;
       input.value = '';
+      sendMessageText(text);
+    }
+
+    async function sendMessageText(text) {
+      if (!text || !currentNode) return;
       appendMessage('user', text);
       setBusy(true);
 
@@ -440,26 +582,170 @@
       }
     }
 
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    /**
+     * Форматирование текста модели:
+     * Поддержка **жирного**, списков, [IMG:url], [VIDEO:url], прямых медиассылок и встроенных ```html``` виджетов
+     */
+    function renderRichMessage(container, rawText) {
+      const htmlBlocks = [];
+      // Вырезаем ```html ... ``` блоки во временные плейсхолдеры
+      let textWithPlaceholders = rawText.replace(/```html\s*([\s\S]*?)```/gi, (_, code) => {
+        const idx = htmlBlocks.length;
+        htmlBlocks.push(code.trim());
+        return `\n__HTML_WIDGET_${idx}__\n`;
+      });
+
+      const lines = textWithPlaceholders.split('\n');
+      let htmlOut = '';
+      let inList = false;
+
+      for (let line of lines) {
+        const trimmed = line.trim();
+
+        // Вставка изолированного HTML-виджета
+        const widgetMatch = trimmed.match(/^__HTML_WIDGET_(\d+)__$/);
+        if (widgetMatch) {
+          if (inList) { htmlOut += '</ul>'; inList = false; }
+          const idx = parseInt(widgetMatch[1], 10);
+          const frameId = 'widget_' + Date.now() + '_' + idx;
+          const wrappedDoc = buildWidgetSrcdoc(htmlBlocks[idx], frameId);
+          htmlOut += `<iframe id="${frameId}" class="widget-frame" sandbox="allow-scripts" srcdoc="${escapeHtml(wrappedDoc)}"></iframe>`;
+          continue;
+        }
+
+        // Теги [IMG:url] или Markdown-картинка ![alt](url) или прямая ссылка на картинку
+        const imgTag = trimmed.match(/^\[IMG:(https?:\/\/[^\]]+)\]$/i) ||
+                       trimmed.match(/^!\[[^\]]*\]\((https?:\/\/[^)]+)\)$/) ||
+                       trimmed.match(/^(https?:\/\/\S+\.(?:png|jpe?g|gif|webp)(?:\?\S*)?)$/i);
+        if (imgTag) {
+          if (inList) { htmlOut += '</ul>'; inList = false; }
+          htmlOut += `<img class="msg-media" src="${escapeHtml(imgTag[1])}" alt="Media" loading="lazy">`;
+          continue;
+        }
+
+        // Тег [VIDEO:url] или прямая ссылка на видео / YouTube
+        const vidTag = trimmed.match(/^\[VIDEO:(https?:\/\/[^\]]+)\]$/i) ||
+                       trimmed.match(/^(https?:\/\/\S+\.(?:mp4|webm|ogg)(?:\?\S*)?)$/i);
+        if (vidTag) {
+          if (inList) { htmlOut += '</ul>'; inList = false; }
+          const url = vidTag[1];
+          const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+          if (ytMatch) {
+            htmlOut += `<iframe class="msg-video-frame" src="https://www.youtube.com/embed/${ytMatch[1]}" allowfullscreen></iframe>`;
+          } else {
+            htmlOut += `<video class="msg-media" src="${escapeHtml(url)}" controls playsinline></video>`;
+          }
+          continue;
+        }
+
+        // Маркированные списки
+        if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          if (!inList) { htmlOut += '<ul>'; inList = true; }
+          htmlOut += `<li>${formatInlineMarkdown(trimmed.substring(2))}</li>`;
+          continue;
+        } else if (inList) {
+          htmlOut += '</ul>';
+          inList = false;
+        }
+
+        if (trimmed) {
+          htmlOut += `<p>${formatInlineMarkdown(trimmed)}</p>`;
+        }
+      }
+
+      if (inList) htmlOut += '</ul>';
+      container.innerHTML = htmlOut;
+    }
+
+    function formatInlineMarkdown(text) {
+      let safe = escapeHtml(text);
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      safe = safe.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      return safe;
+    }
+
+    /**
+     * Обёртка для пользовательского HTML внутри сообщения с API window.sendUserMessage()
+     */
+    function buildWidgetSrcdoc(userHtml, frameId) {
+      return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+  body {
+    margin: 0;
+    padding: 10px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #e5e7eb;
+    background: transparent;
+    font-size: 14px;
+  }
+  button {
+    background: #21252e;
+    color: #e5e7eb;
+    border: 1px solid #374151;
+    border-radius: 8px;
+    padding: 7px 12px;
+    margin: 4px 6px 4px 0;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+</style>
+</head>
+<body>
+${userHtml}
+<script>
+  window.sendUserMessage = function(text) {
+    window.parent.postMessage({ type: 'SSAI_USER_MESSAGE', text: String(text) }, '*');
+  };
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'SSAI_WIDGET_RESIZE', id: '${frameId}', height: document.body.scrollHeight }, '*');
+  }
+  window.addEventListener('load', notifyHeight);
+  new ResizeObserver(notifyHeight).observe(document.body);
+<\/script>
+</body>
+</html>`;
+    }
+
     function appendMessage(role, text) {
       const box = document.getElementById('chatBox');
       const div = document.createElement('div');
       div.className = 'msg ' + role;
 
-      const textSpan = document.createElement('div');
-      textSpan.textContent = text;
-      div.appendChild(textSpan);
-
       if (role === 'model') {
-        const actions = document.createElement('div');
-        actions.className = 'msg-actions';
+        const bodyDiv = document.createElement('div');
+        bodyDiv.className = 'msg-body';
+        renderRichMessage(bodyDiv, text);
+        div.appendChild(bodyDiv);
 
-        const btn = document.createElement('button');
-        btn.className = 'speak-btn';
-        btn.innerHTML = '🔊 Озвучить';
-        btn.onclick = () => toggleSpeak(text, btn);
+        // Озвучиваем только чистый текст без HTML-виджетов и тегов медиа
+        const plainForSpeech = text
+          .replace(/```html[\s\S]*?```/gi, '')
+          .replace(/\[(IMG|VIDEO):[^\]]+\]/gi, '')
+          .replace(/[*#]/g, '')
+          .trim();
 
-        actions.appendChild(btn);
-        div.appendChild(actions);
+        if (plainForSpeech) {
+          const actions = document.createElement('div');
+          actions.className = 'msg-actions';
+
+          const btn = document.createElement('button');
+          btn.className = 'speak-btn';
+          btn.innerHTML = '🔊 Озвучить';
+          btn.onclick = () => toggleSpeak(plainForSpeech, btn);
+
+          actions.appendChild(btn);
+          div.appendChild(actions);
+        }
+      } else {
+        div.textContent = text;
       }
 
       box.appendChild(div);
@@ -469,6 +755,15 @@
     function setBusy(state) {
       document.getElementById('sendBtn').disabled = state;
       document.getElementById('micBtn').disabled = state;
+      const typing = document.getElementById('typingIndicator');
+      const input = document.getElementById('userInput');
+
+      if (state) {
+        typing.classList.add('visible');
+      } else {
+        typing.classList.remove('visible');
+        input.focus();
+      }
     }
 
     function toggleSpeak(text, btn) {
@@ -520,7 +815,10 @@
       }
 
       recognition = new SpeechRec();
-      recognition.lang = (currentNode && currentNode.params && currentNode.params.lang) ? currentNode.params.lang : 'ru-RU';
+      // Если в ячейке явно задан lang — используем его, иначе браузер определяет язык автоматически
+      if (currentNode && currentNode.params && currentNode.params.lang) {
+        recognition.lang = currentNode.params.lang;
+      }
       recognition.interimResults = true;
       recognition.continuous = false;
 
