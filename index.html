@@ -647,20 +647,16 @@
     }
 
     function onModelReply(rawReply, opts = {}) {
-      const { cleanText, action } = parseBotResponse(res.reply);
+      const { cleanText, action } = parseBotResponse(rawReply);
 
       if (cleanText) {
         appendMessage('model', cleanText);
-        chatHistory.push({ role: 'model', text: cleanText });
-      }
-      
-      if (action && action.target) {
-        setTimeout(() => loadNode(action.target), cleanText ? 600 : 0);
+        stepHistory.push({ role: 'model', text: cleanText });
       }
 
       saveSessionState();
 
-      if (action && !opts.ignoreGoto) {
+      if (action && action.target && !opts.ignoreGoto) {
         let nextAddress = action.target;
         if (!nextAddress.includes('!')) {
           nextAddress = currentNode.sheet + '!' + nextAddress;
