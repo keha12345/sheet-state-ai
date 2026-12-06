@@ -8,7 +8,6 @@
  * 3. Листы курсов      : Любые имена (кроме "_"). Ячейка = узел графа.
  * ============================================================================
  */
-
 /**
  * ============================================================================
  * SHEET-STATE-AI ENGINE (Google Apps Script JSON API)
@@ -199,7 +198,7 @@ function getStepData(nodeAddress) {
   let routingRules = '\n\n[СИСТЕМНЫЕ ПРАВИЛА ДВИЖКА]:\n';
   routingRules += '- Отвечай кратко, по делу и в роли. Для выделения используй **жирный текст**.\n';
   routingRules += '- Если нужно показать картинку или видео по прямой ссылке, вставь с новой строки [IMG:https://...] или [VIDEO:https://...].\n';
-  routingRules += '- HTML-виджеты (внутри блока ```html ... ```) генерируй ТОЛЬКО если в инструкции ячейки явно сказано добавить кнопки, выбор или виджет. Внутри HTML доступна функция window.sendUserMessage("текст").\n';
+  routingRules += '- HTML-виджеты (внутри блока ```html ... ```) генерируй ТОЛЬКО если в инструкции ячейки явно сказано добавить кнопки, выбор или виджет. Делай HTML максимально компактным (без фиксированной высоты и больших отступов). Внутри HTML доступна функция window.sendUserMessage("текст").\n';
 
   if (parsed.transitions.length > 0) {
     routingRules += '- Правила переходов по графу (ВАЖНО: сначала проведи взаимодействие с пользователем; НЕ добавляй тег [GOTO:...] в самом первом сообщении шага, пока пользователь не ответил и не выполнил условие перехода!):\n';
@@ -238,20 +237,33 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
   const payload = {
     system_instruction: { parts: [{ text: systemPrompt }] },
     contents: contents,
-    generationConfig: { temperature: CONFIG.TEMPERATURE }
+    generationConfig: {
+      temperature: CONFIG.TEMPERATURE,
+      maxOutputTokens: 2048
+    }
   };
 
-  const response = UrlFetchApp.fetch(url, {
-    method: 'post',
-    contentType: 'application/json',
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
-  });
+  let lastError = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const response = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
 
-  const json = JSON.parse(response.getContentText());
-  if (json.error) {
-    throw new Error(`Gemini API: ${json.error.message}`);
+    const json = JSON.parse(response.getContentText());
+    if (!json.error && json.candidates && json.candidates[0] && json.candidates[0].content) {
+      return json.candidates[0].content.parts[0].text;
+    }
+
+    lastError = json.error ? json.error.message : 'Пустой ответ от модели';
+    if (attempt < 3 && /high demand|overloaded|503|429/i.test(lastError)) {
+      Utilities.sleep(1500);
+      continue;
+    }
+    break;
   }
 
-  return json.candidates[0].content.parts[0].text;
+  throw new Error(`Gemini API: ${lastError}`);
 }
