@@ -247,7 +247,8 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
     contents: contents,
     generationConfig: {
       temperature: CONFIG.TEMPERATURE,
-      maxOutputTokens: 2048
+      maxOutputTokens: 4096,
+      thinkingConfig: { thinkingBudget: 0 }
     }
   };
 
