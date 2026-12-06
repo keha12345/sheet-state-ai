@@ -1,1 +1,256 @@
-// engine
+/**
+ * ============================================================================
+ * SHEET-STATE-AI ENGINE (Google Apps Script JSON API)
+ * ============================================================================
+ * Структура Google Таблицы:
+ * 1. Лист "_keys"      : Колонка A — разрешенные Gemini API ключи.
+ * 2. Лист "_templates" : Колонка A — имя шаблона, Колонка B — текст с {{var}}.
+ * 3. Листы курсов      : Любые имена (кроме "_"). Ячейка = узел графа.
+ * ============================================================================
+ */
+
+const CONFIG = {
+  KEYS_SHEET: '_keys',
+  TEMPLATES_SHEET: '_templates',
+  MODEL: 'gemini-3.5-flash-lite',
+  TEMPERATURE: 0.4,
+  WINDOW_SIZE: 8
+};
+
+// ============================================================================
+// 1. ТОЧКИ ВХОДА API (doGet для проверки статуса, doPost для работы плеера)
+// ============================================================================
+
+function doGet() {
+  return jsonResponse({
+    status: 'ok',
+    service: 'Sheet State AI API',
+    spreadsheet: SpreadsheetApp.getActiveSpreadsheet().getName()
+  });
+}
+
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      throw new Error('Пустой запрос.');
+    }
+
+    const req = JSON.parse(e.postData.contents);
+    const { action, apiKey } = req;
+
+    verifyApiKey(apiKey);
+
+    if (action === 'getStepData') {
+      return jsonResponse(getStepData(apiKey, req.address || ''));
+    }
+
+    if (action === 'askGemini') {
+      const reply = askGemini(apiKey, req.systemPrompt, req.history, req.userMessage);
+      return jsonResponse({ reply });
+    }
+
+    throw new Error(`Неизвестное действие: ${action}`);
+  } catch (err) {
+    return jsonResponse({ error: err.message });
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ============================================================================
+// 2. АВТОРИЗАЦИЯ И ПАРСИНГ ТАБЛИЦЫ
+// ============================================================================
+
+function verifyApiKey(apiKey) {
+  if (!apiKey) throw new Error('API-ключ не указан.');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(CONFIG.KEYS_SHEET);
+  if (!sheet) throw new Error(`Системный лист "${CONFIG.KEYS_SHEET}" не найден.`);
+
+  const values = sheet.getDataRange().getValues();
+  const cleanKey = apiKey.trim();
+
+  for (let i = 0; i < values.length; i++) {
+    if (values[i][0] && values[i][0].toString().trim() === cleanKey) {
+      return true;
+    }
+  }
+  throw new Error('Доступ запрещен: ключ не найден в белом списке.');
+}
+
+function getAvailableCourses() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ss.getSheets()
+    .map(s => s.getName())
+    .filter(name => !name.startsWith('_'));
+}
+
+function getTemplatesMap() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(CONFIG.TEMPLATES_SHEET);
+  const map = {};
+  if (!sheet) return map;
+
+  const data = sheet.getDataRange().getValues();
+  for (let i = 0; i < data.length; i++) {
+    if (data[i][0]) {
+      map[data[i][0].toString().trim()] = data[i][1] ? data[i][1].toString() : '';
+    }
+  }
+  return map;
+}
+
+function parseCellNode(rawText, templatesMap) {
+  const sections = rawText.split(/\n-{3,}\n/);
+  const bodyRaw = (sections[0] || '').trim();
+  const routingRaw = (sections[1] || '').trim();
+
+  const lines = bodyRaw.split('\n');
+  let templateName = null;
+  const params = {};
+  let freeTextLines = [];
+
+  if (lines[0] && lines[0].trim().startsWith('@')) {
+    templateName = lines[0].trim().substring(1).trim();
+    for (let i = 1; i < lines.length; i++) {
+      const colonIdx = lines[i].indexOf(':');
+      if (colonIdx !== -1) {
+        const k = lines[i].substring(0, colonIdx).trim();
+        const v = lines[i].substring(colonIdx + 1).trim();
+        params[k] = v;
+      }
+    }
+  } else {
+    freeTextLines = lines;
+  }
+
+  let compiledPrompt = '';
+  if (templateName && templatesMap[templateName]) {
+    compiledPrompt = templatesMap[templateName];
+    for (const key in params) {
+      compiledPrompt = compiledPrompt.replace(new RegExp(`{{\\s*${key}\\s*}}`, 'g'), params[key]);
+    }
+  } else {
+    compiledPrompt = freeTextLines.join('\n');
+  }
+
+  const transitions = [];
+  if (routingRaw) {
+    const routeLines = routingRaw.split('\n');
+    for (const line of routeLines) {
+      const match = line.match(/^(NEXT|FAIL)\s*:\s*([^\s(]+)(?:\s*\(([^)]+)\))?/i);
+      if (match) {
+        transitions.push({
+          type: match[1].toUpperCase(),
+          target: match[2].trim(),
+          condition: match[3] ? match[3].trim() : ''
+        });
+      }
+    }
+  }
+
+  return {
+    templateName,
+    params,
+    compiledPrompt,
+    transitions
+  };
+}
+
+function getStepData(apiKey, nodeAddress) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const appTitle = ss.getName();
+  const courses = getAvailableCourses();
+  if (courses.length === 0) throw new Error('В таблице нет ни одного листа с курсом.');
+
+  let sheetName = courses[0];
+  let cellRef = 'A1';
+
+  if (nodeAddress) {
+    if (nodeAddress.includes('!')) {
+      const parts = nodeAddress.split('!');
+      sheetName = parts[0].trim();
+      cellRef = parts[1].trim();
+    } else {
+      cellRef = nodeAddress.trim();
+    }
+  }
+
+  if (sheetName.startsWith('_')) {
+    throw new Error(`Доступ к системному листу "${sheetName}" заблокирован.`);
+  }
+
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) throw new Error(`Лист "${sheetName}" не найден.`);
+
+  const rawCell = sheet.getRange(cellRef).getValue().toString().trim();
+  if (!rawCell) {
+    return { finished: true, appTitle: appTitle, address: `${sheetName}!${cellRef}` };
+  }
+
+  const templatesMap = getTemplatesMap();
+  const parsed = parseCellNode(rawCell, templatesMap);
+
+  let routingRules = '\n\n[СИСТЕМНЫЕ ПРАВИЛА ДВИЖКА]:\n- Отвечай кратко, по делу, без лишней markdown-разметки.\n';
+  if (parsed.transitions.length > 0) {
+    routingRules += '- Отслеживай условия перехода:\n';
+    parsed.transitions.forEach(tr => {
+      const condText = tr.condition ? ` (Условие: ${tr.condition})` : '';
+      routingRules += `  * Когда выполнено -> добавь в самый конец ответа тег [${tr.type}:${tr.target}]${condText}\n`;
+    });
+  }
+  routingRules += `- Доступные курсы для прямого перехода по запросу пользователя: ${courses.join(', ')}. Если пользователь просит открыть конкретный курс — добавь тег [GOTO:ИмяЛиста!A1].`;
+
+  return {
+    finished: false,
+    appTitle: appTitle,
+    address: `${sheetName}!${cellRef}`,
+    sheet: sheetName,
+    cell: cellRef,
+    templateName: parsed.templateName,
+    params: parsed.params,
+    systemPrompt: parsed.compiledPrompt + routingRules,
+    courses: courses
+  };
+}
+
+// ============================================================================
+// 3. ЗАПРОС К GEMINI API
+// ============================================================================
+
+function askGemini(apiKey, systemPrompt, history, userMessage) {
+  const slicedHistory = (history || []).slice(-CONFIG.WINDOW_SIZE);
+  const contents = slicedHistory.map(m => ({
+    role: m.role,
+    parts: [{ text: m.text }]
+  }));
+
+  if (userMessage) {
+    contents.push({ role: 'user', parts: [{ text: userMessage }] });
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.MODEL}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  const payload = {
+    system_instruction: { parts: [{ text: systemPrompt }] },
+    contents: contents,
+    generationConfig: { temperature: CONFIG.TEMPERATURE }
+  };
+
+  const response = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+
+  const json = JSON.parse(response.getContentText());
+  if (json.error) {
+    throw new Error(`Gemini API: ${json.error.message}`);
+  }
+
+  return json.candidates[0].content.parts[0].text;
+}
