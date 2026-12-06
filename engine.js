@@ -9,6 +9,12 @@
  * ============================================================================
  */
 
+/**
+ * ============================================================================
+ * SHEET-STATE-AI ENGINE (Google Apps Script JSON API)
+ * ============================================================================
+ */
+
 const CONFIG = {
   KEYS_SHEET: '_keys',
   TEMPLATES_SHEET: '_templates',
@@ -16,10 +22,6 @@ const CONFIG = {
   TEMPERATURE: 0.4,
   WINDOW_SIZE: 8
 };
-
-// ============================================================================
-// 1. ТОЧКИ ВХОДА API (doGet для проверки статуса, doPost для работы плеера)
-// ============================================================================
 
 function doGet() {
   return jsonResponse({
@@ -41,7 +43,7 @@ function doPost(e) {
     verifyApiKey(apiKey);
 
     if (action === 'getStepData') {
-      return jsonResponse(getStepData(apiKey, req.address || ''));
+      return jsonResponse(getStepData(req.address || ''));
     }
 
     if (action === 'askGemini') {
@@ -61,12 +63,12 @@ function jsonResponse(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-// ============================================================================
-// 2. АВТОРИЗАЦИЯ И ПАРСИНГ ТАБЛИЦЫ
-// ============================================================================
-
+/**
+ * Проверка ключа: пропускает любого пользователя с валидным ключом,
+ * если в колонке A листа "_keys" присутствует символ "*".
+ */
 function verifyApiKey(apiKey) {
-  if (!apiKey) throw new Error('API-ключ не указан.');
+  if (!apiKey || !apiKey.trim()) throw new Error('API-ключ не указан.');
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(CONFIG.KEYS_SHEET);
   if (!sheet) throw new Error(`Системный лист "${CONFIG.KEYS_SHEET}" не найден.`);
@@ -75,14 +77,15 @@ function verifyApiKey(apiKey) {
   const cleanKey = apiKey.trim();
 
   for (let i = 0; i < values.length; i++) {
-    if (values[i][0] && values[i][0].toString().trim() === cleanKey) {
+    const cellVal = values[i][0] ? values[i][0].toString().trim() : '';
+    if (cellVal === '*' || cellVal === cleanKey) {
       return true;
     }
   }
   throw new Error('Доступ запрещен: ключ не найден в белом списке.');
 }
 
-function getAvailableCourses() {
+function getAvailableSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   return ss.getSheets()
     .map(s => s.getName())
@@ -104,6 +107,9 @@ function getTemplatesMap() {
   return map;
 }
 
+/**
+ * Парсер ячейки: поддерживает шаблоны @name и универсальные переходы GOTO: Адрес (условие)
+ */
 function parseCellNode(rawText, templatesMap) {
   const sections = rawText.split(/\n-{3,}\n/);
   const bodyRaw = (sections[0] || '').trim();
@@ -142,32 +148,27 @@ function parseCellNode(rawText, templatesMap) {
   if (routingRaw) {
     const routeLines = routingRaw.split('\n');
     for (const line of routeLines) {
-      const match = line.match(/^(NEXT|FAIL)\s*:\s*([^\s(]+)(?:\s*\(([^)]+)\))?/i);
+      const match = line.match(/^GOTO\s*:\s*([^\s(]+)(?:\s*\(([^)]+)\))?/i);
       if (match) {
         transitions.push({
-          type: match[1].toUpperCase(),
-          target: match[2].trim(),
-          condition: match[3] ? match[3].trim() : ''
+          target: match[1].trim(),
+          condition: match[2] ? match[2].trim() : ''
         });
       }
     }
   }
 
-  return {
-    templateName,
-    params,
-    compiledPrompt,
-    transitions
-  };
+  return { templateName, params, compiledPrompt, transitions };
 }
 
-function getStepData(apiKey, nodeAddress) {
+function getStepData(nodeAddress) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const appTitle = ss.getName();
-  const courses = getAvailableCourses();
-  if (courses.length === 0) throw new Error('В таблице нет ни одного листа с курсом.');
+  const sheets = getAvailableSheets();
+  if (sheets.length === 0) throw new Error('В таблице нет ни одного рабочего листа.');
 
-  let sheetName = courses[0];
+  const rootSheet = sheets[0];
+  let sheetName = rootSheet;
   let cellRef = 'A1';
 
   if (nodeAddress) {
@@ -189,38 +190,34 @@ function getStepData(apiKey, nodeAddress) {
 
   const rawCell = sheet.getRange(cellRef).getValue().toString().trim();
   if (!rawCell) {
-    return { finished: true, appTitle: appTitle, address: `${sheetName}!${cellRef}` };
+    return { finished: true, appTitle, rootSheet, address: `${sheetName}!${cellRef}` };
   }
 
   const templatesMap = getTemplatesMap();
   const parsed = parseCellNode(rawCell, templatesMap);
 
-  let routingRules = '\n\n[СИСТЕМНЫЕ ПРАВИЛА ДВИЖКА]:\n- Отвечай кратко, по делу, без лишней markdown-разметки.\n';
+  let routingRules = '\n\n[СИСТЕМНЫЕ ПРАВИЛА ДВИЖКА]:\n';
+  routingRules += '- Отвечай кратко и по делу. Для выделения используй **жирный текст**.\n';
+  routingRules += '- Если нужно показать картинку или видео по прямой ссылке, вставь её с новой строки в формате [IMG:https://...] или [VIDEO:https://...].\n';
+  routingRules += '- Если сценарий предполагает интерактивный виджет, кнопки быстрого выбора (suggest) или мини-игру, вставь HTML-блок строго внутри тегов ```html ... ```. Внутри этого HTML доступна функция window.sendUserMessage("текст") для отправки ответа от имени пользователя.\n';
+
   if (parsed.transitions.length > 0) {
-    routingRules += '- Отслеживай условия перехода:\n';
+    routingRules += '- Доступные переходы по графу:\n';
     parsed.transitions.forEach(tr => {
-      const condText = tr.condition ? ` (Условие: ${tr.condition})` : '';
-      routingRules += `  * Когда выполнено -> добавь в самый конец ответа тег [${tr.type}:${tr.target}]${condText}\n`;
-    });
-  }
-  routingRules += `- Доступные курсы для прямого перехода по запросу пользователя: ${courses.join(', ')}. Если пользователь просит открыть конкретный курс — добавь тег [GOTO:ИмяЛиста!A1].`;
+      const condText = tr.condition ? ` (Условие: ${tr.condition})` : ''; routingRules += `  * Когда выполнено -> добавь в самый конец ответа тег [GOTO:${tr.target}]${condText}\n`; }); } routingRules += `- Доступные разделы (листы) для прямого перехода по запросу пользователя: ${sheets.join(', ')}. Для перехода в начало раздела используй [GOTO:ИмяЛиста!A1].`;
 
   return {
     finished: false,
-    appTitle: appTitle,
+    appTitle,
+    rootSheet,
     address: `${sheetName}!${cellRef}`,
     sheet: sheetName,
     cell: cellRef,
     templateName: parsed.templateName,
     params: parsed.params,
-    systemPrompt: parsed.compiledPrompt + routingRules,
-    courses: courses
+    systemPrompt: parsed.compiledPrompt + routingRules
   };
 }
-
-// ============================================================================
-// 3. ЗАПРОС К GEMINI API
-// ============================================================================
 
 function askGemini(apiKey, systemPrompt, history, userMessage) {
   const slicedHistory = (history || []).slice(-CONFIG.WINDOW_SIZE);
