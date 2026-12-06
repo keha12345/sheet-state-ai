@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sheet State AI</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181b21;
+      --border: #2a2f3a;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --danger: #ef4444;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+    .app-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.ghost { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .stage-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .stage-card img { width: 100%; border-radius: 8px; margin-bottom: 10px; display: none; }
+    details { background: #12141a; padding: 10px; border-radius: 8px; margin-top: 8px; font-size: 14px; }
+    .chat-box {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 8px 0;
+    }
+    .msg {
+      max-width: 85%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      line-height: 1.45;
+      font-size: 15px;
+      white-space: pre-wrap;
+    }
+    .msg.model { background: var(--surface); border: 1px solid var(--border); align-self: flex-start; }
+    .msg.user { background: var(--accent); color: #fff; align-self: flex-end; }
+    .msg-actions {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      display: flex;
+      gap: 8px;
+    }
+    .speak-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .speak-btn:hover { color: var(--text); border-color: var(--muted); }
+    .speak-btn.playing { color: var(--success); border-color: var(--success); }
+    .input-bar {
+      display: flex;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .input-bar input {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 15px;
+    }
+    button.mic { background: var(--surface); border: 1px solid var(--border); padding: 10px 14px; font-size: 16px; }
+    button.mic.listening { background: var(--danger); border-color: var(--danger); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.82);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 20px; width: 100%; max-width: 420px;
+    }
+    .modal h3 { margin: 0 0 8px 0; font-size: 18px; }
+    .modal p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .modal input {
+      width: 100%; margin: 12px 0; padding: 10px;
+      background: var(--bg); border: 1px solid var(--border);
+      color: #fff; border-radius: 8px; font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div id="appTitle" class="app-title">Sheet State AI</div>
+    <div class="header-actions">
+      <button class="ghost" onclick="copyShareLink()" title="Скопировать ссылку на этот курс">🔗 Ссылка</button>
+      <button class="ghost" onclick="resetProgress()">Сброс</button>
+      <button class="ghost" onclick="openApiModal()">⚙️ Таблица</button>
+      <button class="ghost" onclick="openKeyModal()">🔑 Ключ</button>
+    </div>
+  </div>
+
+  <div id="stageCard" class="stage-card" style="display:none;">
+    <img id="stageImage" src="" alt="Visual">
+    <div id="stageContent"></div>
+  </div>
+
+  <div id="chatBox" class="chat-box"></div>
+
+  <div class="input-bar">
+    <button id="micBtn" class="mic" onclick="toggleVoice()" title="Голосовой ввод">🎤</button>
+    <input id="userInput" type="text" placeholder="Введите ответ или нажмите микрофон..." onkeydown="if(event.key==='Enter') handleSend()">
+    <button id="sendBtn" onclick="handleSend()">Отправить</button>
+  </div>
+
+  <!-- Модальное окно ввода ссылки на Google Apps Script -->
+  <div id="apiModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>Подключение курса</h3>
+      <p>Вставьте ссылку на веб-приложение из Google Apps Script (заканчивается на <code>/exec</code>):</p>
+      <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+      <button style="width:100%;" onclick="saveGasUrl()">Подключить таблицу</button>
+    </div>
+  </div>
+
+  <!-- Модальное окно ввода API ключа -->
+  <div id="keyModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>Доступ к тренажеру</h3>
+      <p>Вставьте ваш зарегистрированный Gemini API-ключ:</p>
+      <input id="apiKeyInput" type="password" placeholder="AIzaSy...">
+      <button style="width:100%;" onclick="saveApiKey()">Сохранить и войти</button>
+    </div>
+  </div>
+
+  <script>
+    const LS_GAS_URL = 'ssai_gas_url';
+    const LS_API_KEY = 'ssai_api_key';
+
+    let currentNode = null;
+    let stepHistory = [];
+    let recognition = null;
+    let isListening = false;
+    let activeSpeakBtn = null;
+
+    // Уникальный ключ хранения прогресса для каждой подключенной таблицы
+    function getStateStorageKey() {
+      const url = getGasUrl() || 'default';
+      return 'ssai_node_' + btoa(url).slice(0, 16);
+    }
+
+    function getGasUrl() {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('api') || localStorage.getItem(LS_GAS_URL) || '';
+    }
+
+    window.onload = () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlParam = params.get('api');
+      const savedUrl = localStorage.getItem(LS_GAS_URL);
+
+      // 1. Приоритет у ссылки из URL (?api=...) — сохраняем её
+      if (urlParam) {
+        localStorage.setItem(LS_GAS_URL, urlParam.trim());
+      } else if (savedUrl) {
+        // 2. Если URL пустой, но ссылка есть в памяти — восстанавливаем красивый URL без перезагрузки
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('api', savedUrl);
+        window.history.replaceState({}, '', nextUrl.toString());
+      } else {
+        // 3. Ссылки нет нигде — просим вставить ссылку на скрипт
+        openApiModal();
+        return;
+      }
+
+      // Проверяем наличие ключа Gemini
+      if (!localStorage.getItem(LS_API_KEY)) {
+        openKeyModal();
+        return;
+      }
+
+      const savedNode = localStorage.getItem(getStateStorageKey()) || '';
+      loadNode(savedNode);
+    };
+
+    function openApiModal() {
+      document.getElementById('gasUrlInput').value = getGasUrl();
+      document.getElementById('apiModal').style.display = 'flex';
+    }
+
+    function saveGasUrl() {
+      const val = document.getElementById('gasUrlInput').value.trim();
+      if (!val || !val.startsWith('http')) {
+        return alert('Введите корректную ссылку, начинающуюся с https://');
+      }
+      localStorage.setItem(LS_GAS_URL, val);
+
+      // Сразу формируем целевой адрес с параметром ?api=... и делаем редирект
+      const targetUrl = new URL(window.location.origin + window.location.pathname);
+      targetUrl.searchParams.set('api', val);
+      window.location.href = targetUrl.toString();
+    }
+
+    function openKeyModal() {
+      document.getElementById('apiKeyInput').value = localStorage.getItem(LS_API_KEY) || '';
+      document.getElementById('keyModal').style.display = 'flex';
+    }
+
+    function saveApiKey() {
+      const val = document.getElementById('apiKeyInput').value.trim();
+      if (!val) return alert('Введите API-ключ');
+      localStorage.setItem(LS_API_KEY, val);
+      document.getElementById('keyModal').style.display = 'none';
+      const savedNode = localStorage.getItem(getStateStorageKey()) || '';
+      loadNode(savedNode);
+    }
+
+    function copyShareLink() {
+      const gasUrl = getGasUrl();
+      if (!gasUrl) return openApiModal();
+      const shareUrl = new URL(window.location.origin + window.location.pathname);
+      shareUrl.searchParams.set('api', gasUrl);
+      navigator.clipboard.writeText(shareUrl.toString()).then(() => {
+        alert('Ссылка на курс скопирована! Отправьте её ученикам.');
+      });
+    }
+
+    function resetProgress() {
+      window.speechSynthesis && window.speechSynthesis.cancel();
+      localStorage.removeItem(getStateStorageKey());
+      loadNode('');
+    }
+
+    /**
+     * Универсальный клиент для запросов к Google Apps Script JSON API
+     * Использует text/plain во избежание CORS preflight (OPTIONS)
+     */
+    async function callGasApi(action, payload = {}) {
+      const gasUrl = getGasUrl();
+      const apiKey = localStorage.getItem(LS_API_KEY);
+
+      if (!gasUrl) {
+        openApiModal();
+        throw new Error('Не указана ссылка на скрипт таблицы.');
+      }
+      if (!apiKey) {
+        openKeyModal();
+        throw new Error('Не указан Gemini API-ключ.');
+      }
+
+      const response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, apiKey, ...payload })
+      });
+
+      const data = await response.json();
+      if (data.error) {
+        throw new Error(data.error);
+      }
+      return data;
+    }
+
+    function parseBotResponse(rawText) {
+      const tagRegex = /\[(NEXT|FAIL|GOTO):([^\]]+)\]/i;
+      const match = rawText.match(tagRegex);
+
+      let action = null;
+      if (match) {
+        action = {
+          type: match[1].toUpperCase(),
+          target: match[2].trim()
+        };
+      }
+
+      const cleanText = rawText.replace(/\[(NEXT|FAIL|GOTO):[^\]]+\]/gi, '').trim();
+      return { cleanText, action };
+    }
+
+    async function loadNode(address) {
+      setBusy(true);
+      stepHistory = [];
+      document.getElementById('chatBox').innerHTML = '';
+
+      try {
+        const node = await callGasApi('getStepData', { address });
+        setBusy(false);
+
+        if (node.appTitle) {
+          document.getElementById('appTitle').textContent = node.appTitle;
+          document.title = node.appTitle;
+        }
+
+        if (node.finished) {
+          appendMessage('model', 'Сценарий завершен.');
+          return;
+        }
+
+        currentNode = node;
+        localStorage.setItem(getStateStorageKey(), node.address);
+        renderStage(node);
+        startStepDialogue();
+      } catch (err) {
+        setBusy(false);
+        alert(err.message);
+        if (err.message.includes('Доступ запрещен')) openKeyModal();
+      }
+    }
+
+    function renderStage(node) {
+      const card = document.getElementById('stageCard');
+      const img = document.getElementById('stageImage');
+      const content = document.getElementById('stageContent');
+
+      let hasVisual = false;
+      content.innerHTML = '';
+
+      if (node.params && node.params.image) {
+        img.src = node.params.image;
+        img.style.display = 'block';
+        hasVisual = true;
+      } else {
+        img.style.display = 'none';
+      }
+
+      if (node.params && node.params.spoiler) {
+        content.innerHTML += `<details><summary>Показать скрытый текст</summary><p style="margin:8px 0 0 0;">${node.params.spoiler}</p></details>`;
+        hasVisual = true;
+      }
+
+      card.style.display = hasVisual ? 'block' : 'none';
+    }
+
+    async function startStepDialogue() {
+      setBusy(true);
+      try {
+        const res = await callGasApi('askGemini', {
+          systemPrompt: currentNode.systemPrompt,
+          history: [],
+          userMessage: 'Начни этот шаг.'
+        });
+        setBusy(false);
+        onModelReply(res.reply);
+      } catch (err) {
+        setBusy(false);
+        alert(err.message);
+      }
+    }
+
+    async function handleSend() {
+      const input = document.getElementById('userInput');
+      const text = input.value.trim();
+      if (!text || !currentNode) return;
+
+      input.value = '';
+      appendMessage('user', text);
+      setBusy(true);
+
+      try {
+        const res = await callGasApi('askGemini', {
+          systemPrompt: currentNode.systemPrompt,
+          history: stepHistory,
+          userMessage: text
+        });
+        setBusy(false);
+        stepHistory.push({ role: 'user', text: text });
+        onModelReply(res.reply);
+      } catch (err) {
+        setBusy(false);
+        alert(err.message);
+      }
+    }
+
+    function onModelReply(rawReply) {
+      const { cleanText, action } = parseBotResponse(rawReply);
+
+      if (cleanText) {
+        stepHistory.push({ role: 'model', text: cleanText });
+        appendMessage('model', cleanText);
+      }
+
+      if (action) {
+        let nextAddress = action.target;
+        if (!nextAddress.includes('!')) {
+          nextAddress = currentNode.sheet + '!' + nextAddress;
+        }
+        setTimeout(() => loadNode(nextAddress), 900);
+      }
+    }
+
+    function appendMessage(role, text) {
+      const box = document.getElementById('chatBox');
+      const div = document.createElement('div');
+      div.className = 'msg ' + role;
+
+      const textSpan = document.createElement('div');
+      textSpan.textContent = text;
+      div.appendChild(textSpan);
+
+      if (role === 'model') {
+        const actions = document.createElement('div');
+        actions.className = 'msg-actions';
+
+        const btn = document.createElement('button');
+        btn.className = 'speak-btn';
+        btn.innerHTML = '🔊 Озвучить';
+        btn.onclick = () => toggleSpeak(text, btn);
+
+        actions.appendChild(btn);
+        div.appendChild(actions);
+      }
+
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setBusy(state) {
+      document.getElementById('sendBtn').disabled = state;
+      document.getElementById('micBtn').disabled = state;
+    }
+
+    function toggleSpeak(text, btn) {
+      if (!('speechSynthesis' in window)) {
+        return alert('Озвучка не поддерживается вашим браузером.');
+      }
+
+      if (activeSpeakBtn === btn && window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+        resetSpeakBtn();
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+      resetSpeakBtn();
+
+      const u = new SpeechSynthesisUtterance(text);
+      const en = (text.match(/[a-zA-Z]/g) || []).length;
+      const ru = (text.match(/[а-яА-Я]/g) || []).length;
+      u.lang = en > ru ? 'en-US' : 'ru-RU';
+
+      activeSpeakBtn = btn;
+      btn.classList.add('playing');
+      btn.innerHTML = '⏹ Стоп';
+
+      u.onend = resetSpeakBtn;
+      u.onerror = resetSpeakBtn;
+      window.speechSynthesis.speak(u);
+    }
+
+    function resetSpeakBtn() {
+      if (activeSpeakBtn) {
+        activeSpeakBtn.classList.remove('playing');
+        activeSpeakBtn.innerHTML = '🔊 Озвучить';
+        activeSpeakBtn = null;
+      }
+    }
+
+    function toggleVoice() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        return alert('Голосовой ввод не поддерживается в этом браузере. Используйте Chrome или Edge.');
+      }
+
+      const btn = document.getElementById('micBtn');
+      if (isListening && recognition) {
+        recognition.stop();
+        return;
+      }
+
+      recognition = new SpeechRec();
+      recognition.lang = (currentNode && currentNode.params && currentNode.params.lang) ? currentNode.params.lang : 'ru-RU';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      recognition.onstart = () => {
+        isListening = true;
+        btn.classList.add('listening');
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        btn.classList.remove('listening');
+      };
+
+      recognition.onerror = (e) => {
+        isListening = false;
+        btn.classList.remove('listening');
+        if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          alert('Ошибка микрофона: ' + e.error);
+        }
+      };
+
+      recognition.onresult = (e) => {
+        let transcript = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          transcript += e.results[i][0].transcript;
+        }
+        const input = document.getElementById('userInput');
+        input.value = transcript;
+        if (e.results[e.results.length - 1].isFinal) {
+          handleSend();
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch (err) {
+        alert('Не удалось запустить микрофон: ' + err.message);
+      }
+    }
+  </script>
+</body>
+</html>
