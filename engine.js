@@ -187,7 +187,12 @@ function getStepData(nodeAddress) {
   const sheet = ss.getSheetByName(sheetName);
   if (!sheet) throw new Error(`Лист "${sheetName}" не найден.`);
 
-  const rawCell = sheet.getRange(cellRef).getValue().toString().trim();
+  let rawCell = '';
+  try {
+    rawCell = sheet.getRange(cellRef).getValue().toString().trim();
+  } catch (e) {
+    throw new Error(`Неверный адрес ячейки "${cellRef}" на листе "${sheetName}". Проверьте правило GOTO.`);
+  }
   if (!rawCell) {
     return { finished: true, appTitle, rootSheet, address: `${sheetName}!${cellRef}` };
   }
