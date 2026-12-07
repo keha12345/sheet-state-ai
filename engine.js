@@ -109,10 +109,16 @@ function parseCellNode(rawText, templatesMap) {
   if (lines[0] && lines[0].trim().startsWith('@')) {
     templateName = lines[0].trim().substring(1).trim();
     for (let i = 1; i < lines.length; i++) {
-      const colonIdx = lines[i].indexOf(':');
+      const line = lines[i].trim();
+      if (/^\[IMG:/i.test(line)) {
+        const m = line.match(/^\[IMG:(https?:\/\/[^\]]+)\]/i);
+        if (m) params.image = m[1].trim();
+        continue;
+      }
+      const colonIdx = line.indexOf(':');
       if (colonIdx !== -1) {
-        const k = lines[i].substring(0, colonIdx).trim();
-        const v = lines[i].substring(colonIdx + 1).trim();
+        const k = line.substring(0, colonIdx).trim();
+        const v = line.substring(colonIdx + 1).trim();
         params[k] = v;
       }
     }
