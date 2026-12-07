@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sheet State AI</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <style>
     :root {
       --bg: #0f1115;
@@ -147,6 +148,9 @@
     .msg-body p { margin: 0 0 8px 0; }
     .msg-body p:last-child { margin-bottom: 0; }
     .msg-body ul { margin: 6px 0; padding-left: 20px; }
+    .msg-body h1, .msg-body h2, .msg-body h3, .msg-body h4 { margin: 10px 0 6px 0; font-size: 15px; color: #fff; }
+    .msg-body hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+    .msg-body ol { margin: 6px 0; padding-left: 20px; }
     .msg-media {
       width: 100%;
       max-width: 480px;
@@ -676,7 +680,12 @@
     function renderRichMessage(container, rawText) {
       container.innerHTML = '';
 
-      const parts = rawText.split(/(```html[\s\S]*?```)/gi);
+      // Сначала выносим [IMG:...] и [VIDEO:...] в отдельные блоки, чтобы marked не ломал их
+      const normalized = rawText
+        .replace(/^\[IMG:(https?:\/\/[^\]]+)\]$/gim, '\n```media_img\n$1\n```\n')
+        .replace(/^\[VIDEO:(https?:\/\/[^\]]+)\]$/gim, '\n```media_vid\n$1\n```\n');
+
+      const parts = normalized.split(/(```(?:html|media_img|media_vid)[\s\S]*?```)/gi);
 
       parts.forEach((part, partIdx) => {
         if (!part || !part.trim()) return;
@@ -694,53 +703,44 @@
           return;
         }
 
-        const textBlock = document.createElement('div');
-        const lines = part.split('\n');
-        let htmlOut = '';
-        let inList = false;
-
-        for (let line of lines) {
-          const trimmed = line.trim();
-
-          const imgTag = trimmed.match(/^\[IMG:(https?:\/\/[^\]]+)\]$/i) ||
-                         trimmed.match(/^!\[[^\]]*\]\((https?:\/\/[^)]+)\)$/) ||
-                         trimmed.match(/^(https?:\/\/\S+\.(?:png|jpe?g|gif|webp)(?:\?\S*)?)$/i);
-          if (imgTag) {
-            if (inList) { htmlOut += '</ul>'; inList = false; }
-            htmlOut += `<img class="msg-media" src="${escapeHtml(imgTag[1])}" alt="Media" loading="lazy">`;
-            continue;
-          }
-
-          const vidTag = trimmed.match(/^\[VIDEO:(https?:\/\/[^\]]+)\]$/i) ||
-                         trimmed.match(/^(https?:\/\/\S+\.(?:mp4|webm|ogg)(?:\?\S*)?)$/i);
-          if (vidTag) {
-            if (inList) { htmlOut += '</ul>'; inList = false; }
-            const url = vidTag[1];
-            const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-            if (ytMatch) {
-              htmlOut += `<iframe class="msg-video-frame" src="https://www.youtube.com/embed/${ytMatch[1]}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
-            } else {
-              htmlOut += `<video class="msg-media" src="${escapeHtml(url)}" controls playsinline></video>`;
-            }
-            continue;
-          }
-
-          if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-            if (!inList) { htmlOut += '<ul>'; inList = true; }
-            htmlOut += `<li>${formatInlineMarkdown(trimmed.substring(2))}</li>`;
-            continue;
-          } else if (inList) {
-            htmlOut += '</ul>';
-            inList = false;
-          }
-
-          if (trimmed) {
-            htmlOut += `<p>${formatInlineMarkdown(trimmed)}</p>`;
-          }
+        const imgBlockMatch = part.match(/^```media_img\s*([\s\S]*?)```$/i);
+        if (imgBlockMatch) {
+          const img = document.createElement('img');
+          img.className = 'msg-media';
+          img.src = imgBlockMatch[1].trim();
+          img.alt = 'Media';
+          img.loading = 'lazy';
+          container.appendChild(img);
+          return;
         }
 
-        if (inList) htmlOut += '</ul>';
-        textBlock.innerHTML = htmlOut;
+        const vidBlockMatch = part.match(/^```media_vid\s*([\s\S]*?)```$/i);
+        if (vidBlockMatch) {
+          const url = vidBlockMatch[1].trim();
+          const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+          if (ytMatch) {
+            const iframe = document.createElement('iframe');
+            iframe.className = 'msg-video-frame';
+            iframe.src = `[https://www.youtube.com/embed/$](https://www.youtube.com/embed/$){ytMatch[1]}`;
+            iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+            iframe.allowFullscreen = true;
+            container.appendChild(iframe);
+          } else {
+            const video = document.createElement('video');
+            video.className = 'msg-media';
+            video.src = url;
+            video.controls = true;
+            video.playsInline = true;
+            container.appendChild(video);
+          }
+          return;
+        }
+
+        const textBlock = document.createElement('div');
+        textBlock.innerHTML = window.marked
+          ? marked.parse(part, { breaks: true, gfm: true })
+          : escapeHtml(part).replace(/\n/g, '<br>');
         container.appendChild(textBlock);
       });
     }
