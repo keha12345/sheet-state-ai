@@ -11,7 +11,11 @@
 const CONFIG = {
   KEYS_SHEET: '_keys',
   TEMPLATES_SHEET: '_templates',
-  MODEL: 'gemini-3.5-flash-lite',
+  MODELS: [
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash'
+  ],
   TEMPERATURE: 0.4,
   WINDOW_SIZE: 40
 };
@@ -220,10 +224,10 @@ function getStepData(nodeAddress) {
   if (parsed.transitions.length > 0) {
     routingRules += '- Правила переходов по графу:\n';
     routingRules += '  * В первом сообщении шага НИКОГДА не ставь тег [GOTO:...].\n';
-    routingRules += '  * Когда условие перехода выполнено: напиши короткое повествовательное завершение сцены (1–2 предложения, БЕЗ вопросов и БЕЗ HTML-виджетов) и в самом конце на новой строке поставь тег [GOTO:Адрес].\n';
+    routingRules += '  * Когда условие перехода выполнено: напиши короткое завершение (1–2 предложения, БЕЗ вопросов и БЕЗ HTML-виджетов) и в самом конце на новой строке ОБЯЗАТЕЛЬНО выведи точный тег [GOTO:...] без пробелов внутри скобок.\n';
     parsed.transitions.forEach(tr => {
       const condText = tr.condition ? ` (Условие: ${tr.condition})` : '';
-      routingRules += `  * Условие -> [GOTO:${tr.target}]${condText}\n`;
+      routingRules += `  * Чтобы перейти в ${tr.target} -> напиши в конце: [GOTO:${tr.target}]${condText}\n`;
     });
   } else {
     routingRules += '- В этой ячейке нет переходов вперед. Не используй тег [GOTO:...], если пользователь сам не попросил выйти в меню.\n';
@@ -272,7 +276,6 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
     contents.push({ role: 'user', parts: [{ text: 'Начни этот шаг.' }] });
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.MODEL}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
   const payload = {
     system_instruction: { parts: [{ text: systemPrompt }] },
     contents: contents,
@@ -283,25 +286,30 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
   };
 
   let lastError = null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const response = UrlFetchApp.fetch(url, {
-      method: 'post',
-      contentType: 'application/json',
-      payload: JSON.stringify(payload),
-      muteHttpExceptions: true
-    });
+  for (let m = 0; m < CONFIG.MODELS.length; m++) {
+    const modelName = CONFIG.MODELS[m];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
 
-    const json = JSON.parse(response.getContentText());
-    if (!json.error && json.candidates && json.candidates[0] && json.candidates[0].content) {
-      return json.candidates[0].content.parts.map(p => p.text || '').join('');
-    }
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const response = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify(payload),
+        muteHttpExceptions: true
+      });
 
-    lastError = json.error ? json.error.message : 'Пустой ответ от модели';
-    if (attempt < 3 && /high demand|overloaded|503|429/i.test(lastError)) {
-      Utilities.sleep(1500);
-      continue;
+      const json = JSON.parse(response.getContentText());
+      if (!json.error && json.candidates && json.candidates[0] && json.candidates[0].content) {
+        return json.candidates[0].content.parts.map(p => p.text || '').join('');
+      }
+
+      lastError = `[${modelName}] ` + (json.error ? json.error.message : 'Пустой ответ от модели');
+      if (attempt < 2 && /high demand|overloaded|503|429/i.test(lastError)) {
+        Utilities.sleep(1000);
+        continue;
+      }
+      break;
     }
-    break;
   }
 
   throw new Error(`Gemini API: ${lastError}`);
