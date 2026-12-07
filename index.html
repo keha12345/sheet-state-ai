@@ -296,7 +296,6 @@
     <button id="sendBtn" onclick="handleSend()">Отправить</button>
   </div>
 
-  <!-- Единое окно подключения -->
   <div id="setupModal" class="modal-backdrop">
     <div class="modal">
       <h3>Подключение сценария</h3>
@@ -503,7 +502,7 @@
     function parseBotResponse(rawText) {
       const tagRegex = /\[GOTO:\s*([^\]]+)\]/i;
       const match = rawText.match(tagRegex);
-    
+
       let action = null;
       if (match) {
         const cleanTarget = match[1].split('(')[0].replace(/[\s.,;]+$/g, '').trim();
@@ -511,8 +510,7 @@
           action = { target: cleanTarget };
         }
       }
-    
-      // Заменяем все теги GOTO на пустую строку
+
       const cleanText = rawText.replace(/\[GOTO:[^\]]+\]/gi, '').trim();
       return { cleanText, action };
     }
@@ -661,8 +659,13 @@
         if (!nextAddress.includes('!')) {
           nextAddress = currentNode.sheet + '!' + nextAddress;
         }
-        const delay = cleanText ? 600 : 50;
-        setTimeout(() => loadNode(nextAddress), delay);
+
+        // Проверяем переход по белому списку текущей ячейки (защита от галлюцинаций адресов и зацикливаний)
+        const allowed = Array.isArray(currentNode.allowedTargets) ? currentNode.allowedTargets : [];
+        if (allowed.length === 0 || allowed.includes(nextAddress)) {
+          const delay = cleanText ? 600 : 50;
+          setTimeout(() => loadNode(nextAddress), delay);
+        }
       }
     }
 
