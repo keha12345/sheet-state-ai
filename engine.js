@@ -13,7 +13,7 @@ const CONFIG = {
   TEMPLATES_SHEET: '_templates',
   MODEL: 'gemini-3.5-flash-lite',
   TEMPERATURE: 0.4,
-  WINDOW_SIZE: 8
+  WINDOW_SIZE: 40
 };
 
 function doGet() {
