@@ -284,12 +284,14 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
     }
   };
 
+  const delays = [1500, 3000, 4500];
   let lastError = null;
-  for (let m = 0; m < CONFIG.MODELS.length; m++) {
-    const modelName = CONFIG.MODELS[m];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
 
-    for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let round = 0; round < 3; round++) {
+    for (let m = 0; m < CONFIG.MODELS.length; m++) {
+      const modelName = CONFIG.MODELS[m];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+
       const response = UrlFetchApp.fetch(url, {
         method: 'post',
         contentType: 'application/json',
@@ -303,12 +305,19 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
       }
 
       lastError = `[${modelName}] ` + (json.error ? json.error.message : 'Пустой ответ от модели');
-      if (attempt < 2 && /high demand|overloaded|503|429/i.test(lastError)) {
-        Utilities.sleep(1000);
+
+      // Если ошибка не связана с перегрузкой/лимитом — не ждём, пробуем следующую модель
+      if (!/high demand|overloaded|unavailable|503|429/i.test(lastError)) {
         continue;
       }
-      break;
     }
+
+    if (round < 2) {
+      Utilities.sleep(delays[round]);
+    }
+  }
+
+  throw new Error(`Gemini API: ${lastError}`);
   }
 
   throw new Error(`Gemini API: ${lastError}`);
