@@ -408,13 +408,16 @@
             restoreSession(savedNode, parsedChat, parsedHist);
             return;
           }
-        } catch (e) {}
+        } catch (e) {
+          console.error('[SSAI] Ошибка восстановления сессии:', e);
+        }
       }
 
       loadNode(savedNode, { forceClear: true });
     };
 
     async function restoreSession(address, savedChat, savedHist) {
+      console.log('%c[SSAI] Восстановление сессии:', 'color:#3b82f6;font-weight:bold', address);
       setBusy(true);
       try {
         const node = await callGasApi('getStepData', { address });
@@ -492,13 +495,28 @@
         throw new Error('Заполните настройки доступа.');
       }
 
+      console.groupCollapsed(`%c[GAS → ${action}]%c ${payload.address || payload.userMessage || ''}`, 'color:#60a5fa;font-weight:bold', 'color:#9ca3af');
+      console.log('Исходящий payload:', JSON.parse(JSON.stringify(payload)));
+
       const response = await fetch(gasUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, apiKey, ...payload })
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch (e) {
+        console.error('Невалидный JSON от сервера:', rawText);
+        console.groupEnd();
+        throw new Error('Сервер вернул некорректный ответ.');
+      }
+
+      console.log('Ответ сервера:', data);
+      console.groupEnd();
+
       if (data.error) throw new Error(data.error);
       return data;
     }
@@ -534,6 +552,7 @@
 
     async function loadNode(address, options = {}) {
       const prevSheet = currentNode ? currentNode.sheet : null;
+      console.log(`%c[STEP LOAD] Переход на узел: "${address || 'ROOT'}"`, 'color:#22c55e;font-weight:bold');
       setBusy(true);
 
       try {
@@ -543,25 +562,35 @@
 
         const isSheetChanged = options.forceClear || (prevSheet && node.sheet && prevSheet !== node.sheet);
 
+        // Очищаем память API на каждом новом шаге (A1->A2->A3), чтобы старый промпт не конфликтовал с новым
+        stepHistory = [];
+
+        // Ленту на экране чистим ТОЛЬКО при смене листа
         if (isSheetChanged) {
           chatLog = [];
-          stepHistory = [];
           document.getElementById('chatBox').innerHTML = '';
         }
 
         if (node.finished) {
+          console.warn('[STEP LOAD] Узел пустой (finished: true):', node.address);
           appendMessage('model', 'Сценарий завершен.');
           saveSessionState();
           return;
         }
 
         currentNode = node;
+        console.log(`%c[ACTIVE NODE] ${node.address} (шаблон: ${node.templateName || 'свободный'})`, 'color:#a78bfa;font-weight:bold', {
+          allowedTargets: node.allowedTargets,
+          systemPrompt: node.systemPrompt
+        });
+
         renderStage(node);
         saveSessionState();
 
         await startStepDialogue();
       } catch (err) {
         setBusy(false);
+        console.error('[STEP LOAD ERROR]', err);
         alert(err.message);
         if (err.message.includes('Доступ запрещен')) openSetupModal();
       }
@@ -605,17 +634,19 @@
     }
 
     async function startStepDialogue() {
+      console.log(`%c[START STEP] Автозапуск диалога для ${currentNode.address}`, 'color:#f59e0b;font-weight:bold');
       setBusy(true);
       try {
         const res = await callGasApi('askGemini', {
           systemPrompt: currentNode.systemPrompt,
-          history: stepHistory,
-          userMessage: 'Начни этот шаг и обратись к пользователю (не используй тег GOTO в этом первом сообщении).'
+          history: [],
+          userMessage: 'Начни этот шаг и обратись к пользователю строго по инструкции (не используй тег GOTO в этом первом сообщении).'
         });
         setBusy(false);
         onModelReply(res.reply, { ignoreGoto: true });
       } catch (err) {
         setBusy(false);
+        console.error('[START STEP ERROR]', err);
         alert(err.message);
       }
     }
@@ -630,6 +661,7 @@
 
     async function sendMessageText(text) {
       if (!text || !currentNode) return;
+      console.log(`%c[USER → ${currentNode.address}]%c ${text}`, 'color:#3b82f6;font-weight:bold', 'color:inherit');
       appendMessage('user', text);
       setBusy(true);
 
@@ -644,12 +676,20 @@
         onModelReply(res.reply, { ignoreGoto: false });
       } catch (err) {
         setBusy(false);
+        console.error('[SEND ERROR]', err);
         alert(err.message);
       }
     }
 
     function onModelReply(rawReply, opts = {}) {
       const { cleanText, action } = parseBotResponse(rawReply);
+
+      console.log(`%c[MODEL ← ${currentNode.address}]`, 'color:#10b981;font-weight:bold', {
+        rawReply,
+        cleanText,
+        detectedAction: action,
+        ignoreGoto: Boolean(opts.ignoreGoto)
+      });
 
       if (cleanText) {
         appendMessage('model', cleanText);
@@ -659,16 +699,21 @@
       saveSessionState();
 
       if (action && action.target && !opts.ignoreGoto) {
-        let nextAddress = action.target;
+        let nextAddress = action.target.replace(/\s+/g, '');
         if (!nextAddress.includes('!')) {
           nextAddress = currentNode.sheet + '!' + nextAddress;
         }
 
-        // Проверяем переход по белому списку текущей ячейки (защита от галлюцинаций адресов и зацикливаний)
-        const allowed = Array.isArray(currentNode.allowedTargets) ? currentNode.allowedTargets : [];
-        if (allowed.length === 0 || allowed.includes(nextAddress)) {
+        const allowed = Array.isArray(currentNode.allowedTargets)
+          ? currentNode.allowedTargets.map(a => a.toUpperCase())
+          : [];
+
+        if (allowed.length === 0 || allowed.includes(nextAddress.toUpperCase())) {
+          console.log(`%c[GOTO TRIGGERED] ${currentNode.address} → ${nextAddress}`, 'color:#eab308;font-weight:bold');
           const delay = cleanText ? 600 : 50;
           setTimeout(() => loadNode(nextAddress), delay);
+        } else {
+          console.warn(`[GOTO BLOCKED] Адрес "${nextAddress}" не входит в разрешённые:`, allowed);
         }
       }
     }
@@ -680,7 +725,6 @@
     function renderRichMessage(container, rawText) {
       container.innerHTML = '';
 
-      // Сначала выносим [IMG:...] и [VIDEO:...] в отдельные блоки, чтобы marked не ломал их
       const normalized = rawText
         .replace(/^\[IMG:(https?:\/\/[^\]]+)\]$/gim, '\n```media_img\n$1\n```\n')
         .replace(/^\[VIDEO:(https?:\/\/[^\]]+)\]$/gim, '\n```media_vid\n$1\n```\n');
@@ -721,7 +765,7 @@
           if (ytMatch) {
             const iframe = document.createElement('iframe');
             iframe.className = 'msg-video-frame';
-            iframe.src = `[https://www.youtube.com/embed/$](https://www.youtube.com/embed/$){ytMatch[1]}`;
+            iframe.src = `https://www.youtube.com/embed/${ytMatch[1]}`;
             iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
             iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
             iframe.allowFullscreen = true;
@@ -743,13 +787,6 @@
           : escapeHtml(part).replace(/\n/g, '<br>');
         container.appendChild(textBlock);
       });
-    }
-
-    function formatInlineMarkdown(text) {
-      let safe = escapeHtml(text);
-      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      safe = safe.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-      return safe;
     }
 
     function buildWidgetSrcdoc(userHtml, frameId) {
