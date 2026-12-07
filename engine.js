@@ -13,7 +13,7 @@ const CONFIG = {
   TEMPLATES_SHEET: '_templates',
   MODELS: [
     'gemini-3.5-flash-lite',
-    'gemini-3.8-flash',
+    'gemini-3.8-flash'
   ],
   TEMPERATURE: 0.4,
   WINDOW_SIZE: 40
@@ -232,8 +232,6 @@ function getStepData(nodeAddress) {
     routingRules += `- Разделы курса для перехода по прямой просьбе пользователя: ${sheets.join(', ')} (формат [GOTO:ИмяЛиста!A1]).`;
   }
 
-  routingRules += `- Разделы курса для перехода по прямой просьбе пользователя: ${sheets.join(', ')} (формат [GOTO:ИмяЛиста!A1]).`;
-
   return {
     finished: false,
     appTitle,
@@ -280,7 +278,7 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
     contents: contents,
     generationConfig: {
       temperature: CONFIG.TEMPERATURE,
-      maxOutputTokens: 4096
+      maxOutputTokens: 1500
     }
   };
 
@@ -315,9 +313,6 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
     if (round < 2) {
       Utilities.sleep(delays[round]);
     }
-  }
-
-  throw new Error(`Gemini API: ${lastError}`);
   }
 
   throw new Error(`Gemini API: ${lastError}`);
