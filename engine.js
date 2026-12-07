@@ -8,12 +8,6 @@
  * 3. Листы курсов      : Любые имена (кроме "_"). Ячейка = узел графа.
  * ============================================================================
  */
-/**
- * ============================================================================
- * SHEET-STATE-AI ENGINE (Google Apps Script JSON API)
- * ============================================================================
- */
-
 const CONFIG = {
   KEYS_SHEET: '_keys',
   TEMPLATES_SHEET: '_templates',
@@ -62,10 +56,6 @@ function jsonResponse(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-/**
- * Проверка ключа: пропускает любого пользователя с валидным ключом,
- * если в колонке A листа "_keys" присутствует символ "*".
- */
 function verifyApiKey(apiKey) {
   if (!apiKey || !apiKey.trim()) throw new Error('API-ключ не указан.');
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -106,9 +96,6 @@ function getTemplatesMap() {
   return map;
 }
 
-/**
- * Парсер ячейки: поддерживает шаблоны @name и универсальные переходы GOTO: Адрес (условие)
- */
 function parseCellNode(rawText, templatesMap) {
   const sections = rawText.split(/\n-{3,}\n/);
   const bodyRaw = (sections[0] || '').trim();
@@ -141,6 +128,19 @@ function parseCellNode(rawText, templatesMap) {
     }
   } else {
     compiledPrompt = freeTextLines.join('\n');
+  }
+
+  // Автоматически выносим [IMG:...] и [VIDEO:...] в карточку шага, чтобы модель не теряла ссылки
+  const imgMatch = compiledPrompt.match(/\[IMG:(https?:\/\/[^\]]+)\]/i);
+  if (imgMatch) {
+    params.image = imgMatch[1].trim();
+    compiledPrompt = compiledPrompt.replace(imgMatch[0], '').trim();
+  }
+
+  const vidMatch = compiledPrompt.match(/\[VIDEO:(https?:\/\/[^\]]+)\]/i);
+  if (vidMatch) {
+    params.video = vidMatch[1].trim();
+    compiledPrompt = compiledPrompt.replace(vidMatch[0], '').trim();
   }
 
   const transitions = [];
@@ -193,6 +193,7 @@ function getStepData(nodeAddress) {
   } catch (e) {
     throw new Error(`Неверный адрес ячейки "${cellRef}" на листе "${sheetName}". Проверьте правило GOTO.`);
   }
+
   if (!rawCell) {
     return { finished: true, appTitle, rootSheet, address: `${sheetName}!${cellRef}` };
   }
@@ -200,23 +201,29 @@ function getStepData(nodeAddress) {
   const templatesMap = getTemplatesMap();
   const parsed = parseCellNode(rawCell, templatesMap);
 
+  // Белый список разрешенных переходов из этой ячейки
+  const allowedTargets = parsed.transitions.map(tr =>
+    tr.target.includes('!') ? tr.target : `${sheetName}!${tr.target}`
+  );
+  sheets.forEach(s => allowedTargets.push(`${s}!A1`));
+
   let routingRules = '\n\n[СИСТЕМНЫЕ ПРАВИЛА ДВИЖКА]:\n';
   routingRules += '- Отвечай кратко, по делу и в роли. Всегда пиши законченные предложения. Для выделения используй **жирный текст**.\n';
-  routingRules += '- Если нужно показать картинку или видео по прямой ссылке, вставь с новой строки [IMG:https://...] или [VIDEO:https://...].\n';
-  routingRules += '- HTML-виджеты (внутри блока ```html ... ```) генерируй ТОЛЬКО если в инструкции ячейки явно сказано добавить кнопки, выбор или виджет. Делай HTML максимально компактным (без фиксированной высоты и больших отступов). Внутри HTML доступна функция window.sendUserMessage("текст").\n';
+  routingRules += '- HTML-виджеты (внутри блока ```html ... ```) генерируй ТОЛЬКО если в инструкции ячейки явно сказано добавить кнопки или виджет. Внутри HTML доступна функция window.sendUserMessage("текст").\n';
 
   if (parsed.transitions.length > 0) {
     routingRules += '- Правила переходов по графу:\n';
-    routingRules += '  * Сначала проведи взаимодействие с пользователем; НЕ добавляй тег [GOTO:...] в первом сообщении шага.\n';
-    routingRules += '  * Когда условие перехода выполнено: ВСЕГДА сначала полностью закончи предложение и поставь точку или восклицательный знак, и только на новой строке в самом конце ответа напиши [GOTO:...]. Никогда не обрывай фразу перед тегом перехода.\n';
+    routingRules += '  * В первом сообщении шага НИКОГДА не ставь тег [GOTO:...].\n';
+    routingRules += '  * Когда условие перехода выполнено: напиши короткое повествовательное завершение сцены (1–2 предложения, БЕЗ вопросов и БЕЗ HTML-виджетов) и в самом конце на новой строке поставь тег [GOTO:Адрес].\n';
     parsed.transitions.forEach(tr => {
       const condText = tr.condition ? ` (Условие: ${tr.condition})` : '';
       routingRules += `  * Условие -> [GOTO:${tr.target}]${condText}\n`;
     });
+  } else {
+    routingRules += '- В этой ячейке нет переходов вперед. Не используй тег [GOTO:...], если пользователь сам не попросил выйти в меню.\n';
   }
-  routingRules += `- МЕХАНИКА ПЕРЕХОДА [GOTO:...]: Если выполнено условие из блока GOTO, ты ОБЯЗАН в конце ответа вывести тег строго в формате [GOTO:Адрес] (например, [GOTO:Ep1_Arrival!A1] или [GOTO:A2]). Без этого тега плеер не сможет открыть следующую ячейку! Никогда не начинай сюжет следующего шага самостоятельно до вывода тега.`;
-  routingRules += `- КРИТИЧЕСКОЕ ПРАВИЛО ПЕРЕХОДА: Если в этом ответе ты ставишь тег [GOTO:...], это финальная реплика текущей сцены. В таком сообщении КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО задавать вопросы пользователю и вставлять HTML-виджеты/кнопки. Напиши только короткое повествовательное завершение сцены (1–2 предложения) и сразу поставь тег [GOTO:...].`;
-  routingRules += `- Доступные разделы (листы) для перехода по прямой просьбе пользователя: ${sheets.join(', ')}. Для перехода в начало раздела используй [GOTO:ИмяЛиста!A1].`;
+
+  routingRules += `- Разделы курса для перехода по прямой просьбе пользователя: ${sheets.join(', ')} (формат [GOTO:ИмяЛиста!A1]).`;
 
   return {
     finished: false,
@@ -227,19 +234,36 @@ function getStepData(nodeAddress) {
     cell: cellRef,
     templateName: parsed.templateName,
     params: parsed.params,
+    allowedTargets: allowedTargets,
     systemPrompt: parsed.compiledPrompt + routingRules
   };
 }
 
 function askGemini(apiKey, systemPrompt, history, userMessage) {
   const slicedHistory = (history || []).slice(-CONFIG.WINDOW_SIZE);
-  const contents = slicedHistory.map(m => ({
-    role: m.role,
-    parts: [{ text: m.text }]
+  const rawContents = slicedHistory.map(m => ({
+    role: m.role === 'model' ? 'model' : 'user',
+    parts: [{ text: String(m.text || '') }]
   }));
 
   if (userMessage) {
-    contents.push({ role: 'user', parts: [{ text: userMessage }] });
+    rawContents.push({ role: 'user', parts: [{ text: String(userMessage) }] });
+  }
+
+  // Гарантируем, что массив начинается с user, заканчивается на user и роли строго чередуются
+  const contents = [];
+  for (const item of rawContents) {
+    if (!item.parts[0].text.trim()) continue;
+    if (contents.length === 0 && item.role === 'model') continue;
+    if (contents.length > 0 && contents[contents.length - 1].role === item.role) {
+      contents[contents.length - 1].parts[0].text += '\n' + item.parts[0].text;
+    } else {
+      contents.push(item);
+    }
+  }
+
+  if (contents.length === 0 || contents[contents.length - 1].role !== 'user') {
+    contents.push({ role: 'user', parts: [{ text: 'Начни этот шаг.' }] });
   }
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.MODEL}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
@@ -248,7 +272,7 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
     contents: contents,
     generationConfig: {
       temperature: CONFIG.TEMPERATURE,
-      maxOutputTokens: 4096,
+      maxOutputTokens: 4096
     }
   };
 
@@ -263,7 +287,7 @@ function askGemini(apiKey, systemPrompt, history, userMessage) {
 
     const json = JSON.parse(response.getContentText());
     if (!json.error && json.candidates && json.candidates[0] && json.candidates[0].content) {
-      return json.candidates[0].content.parts[0].text;
+      return json.candidates[0].content.parts.map(p => p.text || '').join('');
     }
 
     lastError = json.error ? json.error.message : 'Пустой ответ от модели';
